@@ -104,9 +104,12 @@ export default function CheckoutPage() {
       return;
     }
 
+    let cancelled = false;
+
     const loadSdk = async () => {
       try {
         const sdk = await import("@commercetools/checkout-browser-sdk");
+        if (cancelled) return;
         setCheckoutError(null);
 
         const buyer = {
@@ -145,12 +148,20 @@ export default function CheckoutPage() {
 
         sdk.checkoutFlow(buyer);
       } catch (error) {
+        if (cancelled) return;
         console.error("Checkout SDK load failed", error);
         setCheckoutError(error instanceof Error ? error.message : "Checkout SDK failed to load");
       }
     };
 
-    void loadSdk();
+    const timer = window.setTimeout(() => {
+      void loadSdk();
+    }, 0);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
   }, [paymentComplete, sessionId, locale]);
 
   if (paymentComplete) {

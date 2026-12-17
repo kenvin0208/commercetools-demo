@@ -31,7 +31,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       lang={market.locale}
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full bg-slate-50 text-slate-900">
+      <body suppressHydrationWarning className="min-h-full bg-slate-50 text-slate-900">
         <MarketProvider initialMarket={marketCode}>
         <CartProvider>
           <SiteHeader />

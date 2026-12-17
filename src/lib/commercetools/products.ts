@@ -82,13 +82,22 @@ const fallbackProducts: ProductRecord[] = [
   },
 ];
 
-type RawPrice = { value?: { currencyCode?: string; centAmount?: number; fractionDigits?: number }; currencyCode?: string; centAmount?: number; fractionDigits?: number };
+type RawPriceValue = { currencyCode?: string; centAmount?: number; fractionDigits?: number };
+type RawPrice = { value?: RawPriceValue; country?: string; currencyCode?: string; centAmount?: number; fractionDigits?: number };
+type RawVariant = {
+  id?: number;
+  prices?: RawPrice[];
+  price?: RawPrice;
+  scopedPrice?: RawPrice;
+  attributes?: { name?: string; value?: unknown }[];
+  images?: { url?: string }[];
+};
 type RawProduct = {
   id?: string;
   key?: string;
   masterData?: { current?: RawProduct };
-  masterVariant?: { id?: number; prices?: RawPrice[]; attributes?: { name?: string; value?: unknown }[]; images?: { url?: string }[] };
-  variants?: RawProduct["masterVariant"][];
+  masterVariant?: RawVariant;
+  variants?: RawVariant[];
   attributes?: { name?: string; value?: unknown }[];
   name?: Record<string, string>;
   slug?: Record<string, string>;
@@ -97,20 +106,68 @@ type RawProduct = {
   categories?: { id?: string }[];
 };
 
+function extractPrice(entry?: RawPrice | null): ProductRecord["price"] {
+  const value = entry?.value ?? entry;
+  if (!value || typeof value.centAmount !== "number" || !Number.isFinite(value.centAmount) || typeof value.currencyCode !== "string" || !value.currencyCode) {
+    return undefined;
+  }
+
+  return {
+    centAmount: value.centAmount,
+    currencyCode: value.currencyCode,
+    fractionDigits: value.fractionDigits ?? 2,
+  };
+}
+
+function resolveVariantPrice(variant: RawVariant, market: Market): ProductRecord["price"] {
+  const scoped = extractPrice(variant.scopedPrice) ?? extractPrice(variant.price);
+  if (scoped?.currencyCode === market.currency) {
+    return scoped;
+  }
+
+  const prices = Array.isArray(variant.prices) ? variant.prices : [];
+  const matchingCurrency = prices.filter((entry) => extractPrice(entry)?.currencyCode === market.currency);
+  const marketMatch =
+    matchingCurrency.find((entry) => entry.country === market.country) ??
+    matchingCurrency.find((entry) => !entry.country) ??
+    matchingCurrency[0];
+
+  if (marketMatch) {
+    return extractPrice(marketMatch);
+  }
+
+  if (scoped) {
+    return scoped;
+  }
+
+  for (const fallbackCurrency of ["USD", "EUR"]) {
+    const fallbackEntry = prices.find((entry) => extractPrice(entry)?.currencyCode === fallbackCurrency);
+    if (fallbackEntry) {
+      return extractPrice(fallbackEntry);
+    }
+  }
+
+  for (const entry of prices) {
+    const extracted = extractPrice(entry);
+    if (extracted) {
+      return extracted;
+    }
+  }
+
+  return undefined;
+}
+
 function normalizeProduct(
   product: RawProduct,
   market: Market,
   labelConfigs: ProductLabelConfig[] = [],
 ): ProductRecord {
   const current = product?.masterData?.current ?? product;
-  const variant = current?.masterVariant ?? product?.masterVariant ?? product?.variants?.[0] ?? {};
-  const prices = Array.isArray(variant.prices) ? variant.prices : [];
-  const price =
-    prices.find((entry) => entry.value?.currencyCode === market.currency) ??
-    prices.find((entry) => entry.currencyCode === market.currency) ??
-    null;
-
-  const normalizedPrice = price?.value ?? price;
+  const variants = current?.variants ?? product?.variants ?? [];
+  const variant = current?.masterVariant ?? product?.masterVariant ?? variants[0] ?? {};
+  const resolvedPrice =
+    resolveVariantPrice(variant, market) ??
+    variants.map((candidate) => resolveVariantPrice(candidate, market)).find(Boolean);
   const attributes: { name?: string; value?: unknown }[] = Array.isArray(variant.attributes) ? variant.attributes : [];
   const brandAttribute = attributes.find((attribute) => attribute.name?.toLowerCase() === "brand");
   const brandValue = brandAttribute?.value;
@@ -170,13 +227,7 @@ function normalizeProduct(
       variant.images?.[0]?.url ??
       product?.image?.url ??
       "https://images.unsplash.com/photo-1524758631624-e2822e304c36?auto=format&fit=crop&w=900&q=80",
-    price: normalizedPrice
-      ? {
-          centAmount: normalizedPrice.centAmount ?? 0,
-          currencyCode: normalizedPrice.currencyCode ?? market.currency,
-          fractionDigits: normalizedPrice.fractionDigits ?? 2,
-        }
-      : { centAmount: 0, currencyCode: market.currency },
+    price: resolvedPrice,
     categories: current?.categories?.map((category) => category.id).filter((id): id is string => Boolean(id)) ?? [],
     brand,
     attributes: normalizedAttributes,

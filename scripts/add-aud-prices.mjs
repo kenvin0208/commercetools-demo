@@ -2,7 +2,7 @@ import dotenv from "dotenv";
 import { ClientBuilder } from "@commercetools/sdk-client-v2";
 import { createApiBuilderFromCtpClient } from "@commercetools/platform-sdk";
 
-dotenv.config({ path: ".env.local", quiet: true });
+dotenv.config({ path: [".env.local", ".env"], quiet: true });
 
 const RATE = 1.8;
 const SOURCE_CURRENCY = "EUR";

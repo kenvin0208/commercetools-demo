@@ -229,6 +229,9 @@ async function createCheckoutSession(accessToken: string, cartId: string) {
   if (!projectKey || !applicationKey) {
     throw new CheckoutServiceError("session", "MISSING_CONFIGURATION", "Checkout is not configured yet. Please contact the store.", 503);
   }
+  if (!/^[a-z0-9-]+\.(gcp|aws)$/i.test(region)) {
+    throw new CheckoutServiceError("session", "INVALID_REGION", "Checkout region is invalid. Set NEXT_PUBLIC_CT_REGION to your commercetools region (for example australia-southeast1.gcp).", 500);
+  }
 
   const futureOrderNumber = await allocateOrderNumber(accessToken);
   const sessionHost = `https://session.${region}.commercetools.com`;
