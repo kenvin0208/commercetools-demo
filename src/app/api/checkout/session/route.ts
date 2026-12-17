@@ -23,7 +23,6 @@ async function getAccessToken() {
     throw new CheckoutServiceError("authentication", "MISSING_CONFIGURATION", "Checkout is not configured yet. Please contact the store.", 503);
   }
 
-  const scope = `manage_project:${projectKey}`;
   const response = await fetch(`${authHost}/oauth/token`, {
     method: "POST",
     headers: {
@@ -32,7 +31,6 @@ async function getAccessToken() {
     },
     body: new URLSearchParams({
       grant_type: "client_credentials",
-      scope,
     }).toString(),
   });
 

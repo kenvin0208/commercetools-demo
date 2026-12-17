@@ -8,7 +8,4 @@ export const CHECKOUT_SESSION_ID = sessionId;
 
 export const IS_CHECKOUT_CONFIGURED = Boolean(projectKey && region);
 
-export const SCOPES = [
-  `manage_project:${projectKey}`,
-].filter(Boolean);
 export const DEFAULT_LOCALE = "en-AU";

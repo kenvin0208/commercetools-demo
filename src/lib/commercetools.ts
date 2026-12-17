@@ -14,9 +14,6 @@ const ctpClient = new ClientBuilder()
             clientId: process.env.CT_CLIENT_ID!,
             clientSecret: process.env.CT_CLIENT_SECRET!,
         },
-        scopes: [
-            `manage_project:${process.env.CT_PROJECT_KEY}`,
-        ],
     })
     .withHttpMiddleware({
         host: process.env.CT_API_URL!,

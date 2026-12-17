@@ -20,7 +20,6 @@ const client = new ClientBuilder()
     host: authUrl,
     projectKey,
     credentials: { clientId, clientSecret },
-    scopes: [`manage_project:${projectKey}`],
   })
   .withHttpMiddleware({ host: apiUrl })
   .build();

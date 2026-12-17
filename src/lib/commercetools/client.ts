@@ -18,9 +18,6 @@ const ctpClient = hasCtpCredentials
           clientId: clientId!,
           clientSecret: clientSecret!,
         },
-        scopes: [
-          `manage_project:${projectKey}`,
-        ],
       })
       .withHttpMiddleware({
         host: apiUrl!,
