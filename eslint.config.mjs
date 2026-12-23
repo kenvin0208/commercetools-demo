@@ -13,6 +13,7 @@ const eslintConfig = defineConfig([
     "build/**",
     "next-env.d.ts",
     "mc-product-labels/**",
+    "mc-dabus-sync/**",
   ]),
 ]);
 

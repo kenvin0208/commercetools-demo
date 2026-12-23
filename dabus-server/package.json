@@ -1,0 +1,16 @@
+{
+  "name": "dabus-local-server",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Local DaBus Canonical API server and Magento (au.mit.test) ingestor based on swagger.yml",
+  "scripts": {
+    "start": "node src/server.mjs",
+    "dev": "node --watch src/server.mjs",
+    "ingest": "node scripts/ingest-once.mjs",
+    "test": "node --test tests/server.test.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

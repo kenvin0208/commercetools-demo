@@ -5,6 +5,10 @@
 mc-product-labels/node_modules
 mc-product-labels/public
 mc-product-labels/dist
+mc-dabus-sync/node_modules
+mc-dabus-sync/public
+mc-dabus-sync/dist
+dabus-server/data
 /.pnp
 .pnp.*
 .yarn/*
