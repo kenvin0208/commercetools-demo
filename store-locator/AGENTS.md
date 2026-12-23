@@ -1,34 +1,33 @@
-# Custom Application Template Starter (TypeScript)
+# store-locator (`htdocs/store-locator`)
 
-See root `AGENTS.md` for monorepo-wide context.
+Merchant Center Custom Application (`entryPointUriPath: "stores"`, permission key `Stores`) for managing commercetools physical Stores, Channels, and Store Locator metadata. Note: this app uses `pnpm` (`packageManager: pnpm@10.34.9`).
 
-## Purpose
+## Architecture & Data Model
 
-TypeScript starter template for Merchant Center Custom Applications, used both as living documentation and as the source directory that `create-mc-app` copies to scaffold new projects.
+- Config: [custom-application-config.mjs](file:///Users/namnguye7/Workspace/data/www/commercetools-demo/htdocs/store-locator/custom-application-config.mjs) (`oAuthScopes`: `view_stores`, `view_types`, `manage_stores`; production Vercel URL `https://store-locator-navy.vercel.app`).
+- Custom Type Dependency: Store details rely on the commercetools Type with key **`store-locator`** (`STORE_LOCATOR_TYPE_KEY = 'store-locator'`) assigned to `resourceTypeIds: ["store"]`, with fields defined in [src/constants.ts](file:///Users/namnguye7/Workspace/data/www/commercetools-demo/htdocs/store-locator/src/constants.ts):
+  - `description` (`String`)
+  - `address` (`String`)
+  - `phone` (`String`)
+  - `latitude` (`Number`)
+  - `longitude` (`Number`)
+- Bootstrap Script: If the `store-locator` Type is missing or incompatible on a commercetools project, run from `htdocs/`:
+  `node scripts/setup-store-locator-type.mjs` (or `npm run store-locator:setup`).
+- Routes ([src/routes.tsx](file:///Users/namnguye7/Workspace/data/www/commercetools-demo/htdocs/store-locator/src/routes.tsx)): `/` renders `StoreLocator` (`src/components/stores`), `/channels` renders `Channels` (`src/components/channels`).
+- Validation & GraphQL serialization: [src/store-utils.ts](file:///Users/namnguye7/Workspace/data/www/commercetools-demo/htdocs/store-locator/src/store-utils.ts) (`serializeStoreCustomValue` / `decodeCustomFieldValue` encode custom field scalar values as JSON strings for GraphQL `customFieldsRaw`).
 
-## Key Context
+## Rules & Gotchas
 
-- This is a fully functional Custom Application -- it includes routes, components, hooks, i18n, tests, type definitions, and config files.
-- `create-mc-app` clones this directory verbatim (minus `CHANGELOG.md`) into the user's new project. Every file, config, and directory name matters.
-- Dependencies use `workspace:*` protocol in the monorepo, which pnpm's publish pipeline replaces with pinned versions in the published tarball.
-- Has additional directories not in the JS starter: `@types/`, `@types-extensions/`, `schemas/`, and a `tsconfig.json`.
-- Typechecked from the monorepo root via `pnpm typecheck:starter:custom-applications`.
+1. Store custom field values in GraphQL CTP mutations MUST be JSON-stringified via `serializeStoreCustomValue`.
+2. Root storefront `/stores` page reads the same `store-locator` custom fields; do not rename `STORE_LOCATOR_TYPE_KEY` or `STORE_LOCATOR_FIELDS` without updating both `htdocs/scripts/setup-store-locator-type.mjs` and the storefront query/mappers.
+3. Prefer `pnpm` inside `store-locator/` (`vercel.json` runs `pnpm build`).
 
-## How To Work Here
+## Commands
 
-This template has its own scripts that mirror a standalone app:
-
-```sh
-pnpm --filter @commercetools-applications/merchant-center-template-starter-typescript run start
-pnpm --filter @commercetools-applications/merchant-center-template-starter-typescript run test
-pnpm --filter @commercetools-applications/merchant-center-template-starter-typescript run build
-pnpm --filter @commercetools-applications/merchant-center-template-starter-typescript run typecheck
+```bash
+cd store-locator
+pnpm typecheck
+pnpm lint
+pnpm test
+pnpm build
 ```
-
-The monorepo root also exposes convenience scripts: `pnpm template-custom-application-starter-typescript:start`, `pnpm template-custom-application-starter-typescript:build`.
-
-## Gotchas
-
-- Every file in this directory becomes part of the scaffolded output. Adding internal-only files (e.g. workspace tooling config, monorepo-specific scripts) will leak into end-user projects.
-- The TypeScript starter must stay in sync with `starter` (JS) -- feature changes should be mirrored in both templates.
-- This package is `private: true` and not published to npm directly. It is distributed via `create-mc-app`'s git-clone mechanism.

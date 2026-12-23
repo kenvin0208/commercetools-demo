@@ -1,34 +1,27 @@
-# Custom Application Template Starter (TypeScript)
+# mc-product-labels (`htdocs/mc-product-labels`)
 
-See root `AGENTS.md` for monorepo-wide context.
+Merchant Center Custom Application (`entryPointUriPath: "mc-product-label"`, permission key `McProductLabel`) for creating and managing promotional and attribute-driven product badges.
 
-## Purpose
+## Architecture & Data Model
 
-TypeScript starter template for Merchant Center Custom Applications, used both as living documentation and as the source directory that `create-mc-app` copies to scaffold new projects.
+- Config: [custom-application-config.mjs](file:///Users/namnguye7/Workspace/data/www/commercetools-demo/htdocs/mc-product-labels/custom-application-config.mjs) (`oAuthScopes`: `view_key_value_documents`, `view_products`, `manage_key_value_documents`; production Vercel URL `https://commercetools-demo-mc-product-label.vercel.app`).
+- Storage: commercetools Custom Objects (`customObjects`) in container **`product-labels`** (`PRODUCT_LABELS_CONTAINER = 'product-labels'` in [src/label-utils.ts](file:///Users/namnguye7/Workspace/data/www/commercetools-demo/htdocs/mc-product-labels/src/label-utils.ts)).
+- Label config (`TProductLabelConfig`): supports `text`, `enabled`, `startDate`/`endDate`, corner `position` (`top-left`, `top-right`, `bottom-left`, `bottom-right`), `customCss` (with presets), `priority`, and `targetMode` (`products`, `attribute`, or `both`).
+- Routes ([src/routes.tsx](file:///Users/namnguye7/Workspace/data/www/commercetools-demo/htdocs/mc-product-labels/src/routes.tsx)): mounts under `/:projectKey/mc-product-label/labels` (list, create, edit/preview).
+- GraphQL Connector: [src/hooks/use-product-labels-connector/](file:///Users/namnguye7/Workspace/data/www/commercetools-demo/htdocs/mc-product-labels/src/hooks/use-product-labels-connector/use-product-labels-connector.ts) targeting `GRAPHQL_TARGETS.COMMERCETOOLS_PLATFORM`.
 
-## Key Context
+## Conventions & Integration
 
-- This is a fully functional Custom Application -- it includes routes, components, hooks, i18n, tests, type definitions, and config files.
-- `create-mc-app` clones this directory verbatim (minus `CHANGELOG.md`) into the user's new project. Every file, config, and directory name matters.
-- Dependencies use `workspace:*` protocol in the monorepo, which pnpm's publish pipeline replaces with pinned versions in the published tarball.
-- Has additional directories not in the JS starter: `@types/`, `@types-extensions/`, `schemas/`, and a `tsconfig.json`.
-- Typechecked from the monorepo root via `pnpm typecheck:starter:custom-applications`.
+1. Any schema change to `TProductLabelConfig` or `PRODUCT_LABELS_CONTAINER` in [src/label-utils.ts](file:///Users/namnguye7/Workspace/data/www/commercetools-demo/htdocs/mc-product-labels/src/label-utils.ts) must stay backward-compatible with how the Next.js storefront (`htdocs/src/`) reads `product-labels` Custom Objects and [tests/product-labels.test.mjs](file:///Users/namnguye7/Workspace/data/www/commercetools-demo/htdocs/tests/product-labels.test.mjs).
+2. Always run `npm run extract-intl` when adding or changing `react-intl` message descriptors in `messages.ts`.
+3. GraphQL schema changes require keeping `.ctp.graphql` queries aligned with `@types-extensions/graphql-ctp/index.d.ts` and testing via MSW handlers.
 
-## How To Work Here
+## Commands
 
-This template has its own scripts that mirror a standalone app:
-
-```sh
-pnpm --filter @commercetools-applications/merchant-center-template-starter-typescript run start
-pnpm --filter @commercetools-applications/merchant-center-template-starter-typescript run test
-pnpm --filter @commercetools-applications/merchant-center-template-starter-typescript run build
-pnpm --filter @commercetools-applications/merchant-center-template-starter-typescript run typecheck
+```bash
+cd mc-product-labels
+npm run typecheck
+npm run lint
+npm test
+npm run build
 ```
-
-The monorepo root also exposes convenience scripts: `pnpm template-custom-application-starter-typescript:start`, `pnpm template-custom-application-starter-typescript:build`.
-
-## Gotchas
-
-- Every file in this directory becomes part of the scaffolded output. Adding internal-only files (e.g. workspace tooling config, monorepo-specific scripts) will leak into end-user projects.
-- The TypeScript starter must stay in sync with `starter` (JS) -- feature changes should be mirrored in both templates.
-- This package is `private: true` and not published to npm directly. It is distributed via `create-mc-app`'s git-clone mechanism.
