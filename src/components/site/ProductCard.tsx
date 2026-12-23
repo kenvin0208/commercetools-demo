@@ -8,7 +8,9 @@ import { CartAddButton } from "@/src/components/site/CartAddButton";
 
 import { WishlistButton } from "@/src/components/account/WishlistButton";
 import { ProductLabelsOverlay } from "@/src/components/product/ProductLabelsOverlay";
+import { ProductRatingBadge } from "@/src/components/product/ProductRatingBadge";
 import type { ProductLabelBadge } from "@/src/lib/product-labels";
+import type { ProductReviewSummary } from "@/src/lib/product-reviews";
 
 export type ProductCardItem = {
   id: string;
@@ -23,6 +25,7 @@ export type ProductCardItem = {
     currencyCode: string;
   };
   labels?: ProductLabelBadge[];
+  reviewSummary?: ProductReviewSummary;
 };
 
 export function ProductCard({ product }: { product: ProductCardItem }) {
@@ -48,6 +51,9 @@ export function ProductCard({ product }: { product: ProductCardItem }) {
         <div>
           <p className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-500">New arrival</p>
           <h3 className="mt-2 text-lg font-semibold text-slate-900">{getLocalizedValue(product.name)}</h3>
+          <div className="mt-1.5">
+            <ProductRatingBadge summary={product.reviewSummary} compact />
+          </div>
         </div>
 
         {product.price ? (

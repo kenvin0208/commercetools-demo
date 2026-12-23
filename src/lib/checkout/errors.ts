@@ -32,7 +32,7 @@ export async function checkoutResponse<T>(response: Response, stage: CheckoutSta
   }
   // Classify the provider response, but never expose its text (which may contain
   // customer details) in the browser or server logs.
-  const shippingFailure = knownCode === "InvalidShippingMethod" || (knownCode === "InvalidOperation" && errors.some(error => typeof error?.message === "string" && /shipping/i.test(error.message)));
+  const shippingFailure = knownCode === "InvalidShippingMethod" || (knownCode === "InvalidOperation" && errors.some(error => typeof error?.message === "string" && /shipping|zone for country/i.test(error.message)));
   if (stage === "cart" && shippingFailure) {
     throw new CheckoutServiceError(stage, "SHIPPING_UNAVAILABLE", "No shipping option is available for this delivery address and currency. Please choose another address or contact the store.", 422, "address");
   }

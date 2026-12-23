@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { ProductRecord } from "@/src/lib/commercetools/products";
 import { AddToCartButton } from "@/src/components/site/AddToCartButton";
 import { WishlistButton } from "@/src/components/account/WishlistButton";
+import { ProductRatingBadge } from "@/src/components/product/ProductRatingBadge";
 import { formatPrice } from "@/src/utils/price";
 import { getLocalizedValue } from "@/src/utils/localized";
 
@@ -13,6 +14,11 @@ export function ProductDetailsPanel({ product }: { product: ProductRecord }) {
       <div>
         <p className="text-sm font-semibold uppercase tracking-[0.2em] text-slate-500">NamNX</p>
         <h1 className="mt-3 text-4xl font-black text-slate-900">{name}</h1>
+        <div className="mt-3">
+          <a href="#reviews" className="inline-block hover:opacity-80">
+            <ProductRatingBadge summary={product.reviewSummary} />
+          </a>
+        </div>
       </div>
 
       <p className="text-3xl font-bold text-slate-900">

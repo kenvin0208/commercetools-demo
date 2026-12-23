@@ -797,3 +797,88 @@ test("syncDaBusToCommercetools reconciles attribute type conflicts across existi
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
 });
+
+test("syncDaBusToCommercetools assigns taxCategory and fallback checkout price when market differs", async () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "dabus-ct-tax-market-"));
+  const dataFile = path.join(tempDir, "store.json");
+  const dabus = createDaBusServer({
+    port: 4000,
+    host: "127.0.0.1",
+    sandbox: "mitre10",
+    systemCode: "au",
+    dataFile,
+    authDisabled: true,
+    clientId: "c",
+    clientSecret: "s",
+    magento: { baseUrl: "https://au.mit.test", storeCode: "default", pageSize: 100 },
+    commercetools: {
+      projectKey: "namnx-011226",
+      apiUrl: "https://api.ct.test",
+      authUrl: "https://auth.ct.test",
+      clientId: "ct-id",
+      clientSecret: "ct-secret",
+      currencyCode: "AUD",
+      country: "AU",
+      locale: "en-AU",
+      productTypeKey: "mitre10-product",
+      publishAutomatically: true,
+    },
+    autoIngest: { enabled: false, intervalMinutes: 15 },
+  });
+
+  dabus.store.upsertMany("mitre10", "au", "products", [
+    {
+      sku: "SKU-TAX",
+      name: "Taxed Product",
+      price: 13.95,
+      values: {},
+      medias: [],
+    },
+  ]);
+
+  const originalFetch = globalThis.fetch;
+  const postRequests = [];
+  globalThis.fetch = async (url, init = {}) => {
+    const method = init.method || "GET";
+    const urlStr = String(url);
+    if (urlStr.endsWith("/oauth/token")) {
+      return Response.json({ access_token: "ct-token", expires_in: 3600 });
+    }
+    if (method === "GET" && /\/namnx-011226\/?$/.test(urlStr)) {
+      return Response.json({ key: "namnx-011226", countries: ["GB", "DE", "US"], currencies: ["EUR", "GBP", "USD"] });
+    }
+    if (method === "GET" && urlStr.includes("/tax-categories")) {
+      return Response.json({ results: [{ id: "tax-std-id", key: "standard-tax", name: "Standard Tax" }] });
+    }
+    if (method === "GET") {
+      return Response.json({ message: "Not found" }, { status: 404 });
+    }
+    const body = init.body ? JSON.parse(String(init.body)) : null;
+    postRequests.push({ url: urlStr, body });
+    return Response.json({ id: "created-id", version: 1, attributes: [] }, { status: 201 });
+  };
+
+  try {
+    const tenant = dabus.store.getTenant("namnx-011226");
+    const result = await syncDaBusToCommercetools({
+      store: dabus.store,
+      tenant,
+      mode: "full",
+      entities: ["products"],
+    });
+
+    assert.equal(result.summary.productsSynced, 1);
+    assert.equal(result.summary.failedCount, 0);
+
+    const prodReq = postRequests.find((r) => r.url.endsWith("/products"));
+    assert.deepEqual(prodReq.body.taxCategory, { typeId: "tax-category", id: "tax-std-id" });
+    assert.deepEqual(prodReq.body.masterVariant.prices, [
+      { value: { currencyCode: "AUD", centAmount: 1395 }, country: "AU" },
+      { value: { currencyCode: "USD", centAmount: 1395 }, country: "US" },
+    ]);
+  } finally {
+    globalThis.fetch = originalFetch;
+    await dabus.close();
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});

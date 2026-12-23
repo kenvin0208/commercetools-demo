@@ -285,12 +285,21 @@ test('ProductImagePanel and ProductDetailPage render product labels on PDP', asy
           : null,
       getRelatedProducts: async () => [],
     },
+    '@/src/lib/commercetools/product-reviews': {
+      getApprovedProductReviews: async () => [],
+    },
+    '@/src/lib/product-reviews': {
+      resolveReviewsForProduct: () => [],
+    },
     '@/src/utils/localized': {
       getLocalizedValue: (value) => value?.['en-US'] ?? '',
     },
     '@/src/components/product/ProductImagePanel': { ProductImagePanel },
     '@/src/components/product/ProductDetailsPanel': {
       ProductDetailsPanel: ({ product }) => React.createElement('div', null, product.name['en-US']),
+    },
+    '@/src/components/product/ProductReviewsSection': {
+      ProductReviewsSection: () => null,
     },
     '@/src/components/site/RelatedProductsSlider': {
       RelatedProductsSlider: () => null,

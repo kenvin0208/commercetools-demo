@@ -4,12 +4,19 @@ import { getLocalizedValue } from "@/src/utils/localized";
 import { getCurrentMarket } from "@/src/lib/market-server";
 import type { Market } from "@/src/lib/market";
 import { getProductLabels } from "@/src/lib/commercetools/product-labels";
+import { getApprovedProductReviews } from "@/src/lib/commercetools/product-reviews";
 import {
   resolveLabelsForProduct,
   type ProductAttributeEntry,
   type ProductLabelBadge,
   type ProductLabelConfig,
 } from "@/src/lib/product-labels";
+import {
+  resolveReviewsForProduct,
+  summarizeProductReviews,
+  type ProductReview,
+  type ProductReviewSummary,
+} from "@/src/lib/product-reviews";
 
 export type ProductRecord = {
   id: string;
@@ -29,6 +36,7 @@ export type ProductRecord = {
   brand?: string;
   attributes?: ProductAttributeEntry[];
   labels?: ProductLabelBadge[];
+  reviewSummary?: ProductReviewSummary;
 };
 
 const fallbackProducts: ProductRecord[] = [
@@ -161,6 +169,7 @@ function normalizeProduct(
   product: RawProduct,
   market: Market,
   labelConfigs: ProductLabelConfig[] = [],
+  allReviews: ProductReview[] = [],
 ): ProductRecord {
   const current = product?.masterData?.current ?? product;
   const variants = current?.variants ?? product?.variants ?? [];
@@ -214,6 +223,9 @@ function normalizeProduct(
     brand,
     attributes: normalizedAttributes,
   });
+  const reviewSummary = summarizeProductReviews(
+    resolveReviewsForProduct(allReviews, { id, key }),
+  );
 
   return {
     id,
@@ -232,6 +244,7 @@ function normalizeProduct(
     brand,
     attributes: normalizedAttributes,
     labels,
+    reviewSummary,
   };
 }
 
@@ -249,12 +262,15 @@ export async function getFeaturedProducts(limit = 4): Promise<ProductRecord[]> {
       priceCurrency: market.currency,
       priceCountry: market.country,
     };
-    const [response, labelConfigs] = await Promise.all([
+    const [response, labelConfigs, approvedReviews] = await Promise.all([
       apiRoot.productProjections().get({ queryArgs: { ...queryArgs, ...(market.storeKey ? { storeProjection: market.storeKey } : {}) } }).execute(),
       getProductLabels(),
+      getApprovedProductReviews(),
     ]);
 
-    return (response.body.results ?? []).map((product) => normalizeProduct(product as RawProduct, market, labelConfigs));
+    return (response.body.results ?? []).map((product) =>
+      normalizeProduct(product as RawProduct, market, labelConfigs, approvedReviews),
+    );
   } catch (error) {
     console.error("Failed to load featured products from commercetools", error);
     return [];
@@ -305,12 +321,15 @@ export async function searchProducts({
       priceCountry: market.country,
       ...(categoryIds.length > 0 ? { where: `categories(id in (${categoryIds.map((id) => `"${id}"`).join(",")}))` } : {}),
     };
-    const [response, labelConfigs] = await Promise.all([
+    const [response, labelConfigs, approvedReviews] = await Promise.all([
       apiRoot.productProjections().get({ queryArgs: { ...queryArgs, ...(market.storeKey ? { storeProjection: market.storeKey } : {}) } }).execute(),
       getProductLabels(),
+      getApprovedProductReviews(),
     ]);
 
-    const results = (response.body.results ?? []).map((product) => normalizeProduct(product as RawProduct, market, labelConfigs));
+    const results = (response.body.results ?? []).map((product) =>
+      normalizeProduct(product as RawProduct, market, labelConfigs, approvedReviews),
+    );
     const filtered = results.filter((product) => {
       const productName = getLocalizedValue(product.name, market.locale).toLowerCase();
       const normalizedQuery = query.toLowerCase();
@@ -342,11 +361,12 @@ export async function getProductByKey(key: string): Promise<ProductRecord | null
   }
 
   try {
-    const [response, labelConfigs] = await Promise.all([
+    const [response, labelConfigs, approvedReviews] = await Promise.all([
       (market.storeKey ? apiRoot.inStoreKeyWithStoreKeyValue({ storeKey: market.storeKey }).productProjections() : apiRoot.productProjections()).withKey({ key }).get({ queryArgs: { staged: false, priceCurrency: market.currency, priceCountry: market.country } }).execute(),
       getProductLabels(),
+      getApprovedProductReviews(),
     ]);
-    return normalizeProduct(response.body, market, labelConfigs);
+    return normalizeProduct(response.body, market, labelConfigs, approvedReviews);
   } catch (error) {
     console.error("Failed to load product by key from commercetools", error);
     return null;
@@ -361,21 +381,24 @@ export async function getProductBySlug(slug: string): Promise<ProductRecord | nu
   }
 
   try {
+    const escapedSlug = slug.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+    const slugLocales = Array.from(new Set([market.locale, "en-US", "en-AU", "en-GB"]));
     const queryArgs = {
           staged: false,
           priceCurrency: market.currency,
           priceCountry: market.country,
-          where: `slug(${market.locale}="${slug}")`,
+          where: slugLocales.map((loc) => `slug(${loc}="${escapedSlug}")`).join(" or "),
           limit: 1,
         };
-    const [response, labelConfigs] = await Promise.all([
+    const [response, labelConfigs, approvedReviews] = await Promise.all([
       apiRoot.productProjections().get({ queryArgs: { ...queryArgs, ...(market.storeKey ? { storeProjection: market.storeKey } : {}) } }).execute(),
       getProductLabels(),
+      getApprovedProductReviews(),
     ]);
 
     const product = response.body.results?.[0];
 
-    return product ? normalizeProduct(product, market, labelConfigs) : null;
+    return product ? normalizeProduct(product, market, labelConfigs, approvedReviews) : null;
   } catch (error) {
     console.error("Failed to load product by slug from commercetools", error);
     return null;
@@ -390,11 +413,12 @@ export async function getProductById(id: string): Promise<ProductRecord | null> 
   }
 
   try {
-    const [response, labelConfigs] = await Promise.all([
+    const [response, labelConfigs, approvedReviews] = await Promise.all([
       (market.storeKey ? apiRoot.inStoreKeyWithStoreKeyValue({ storeKey: market.storeKey }).productProjections() : apiRoot.productProjections()).withId({ ID: id }).get({ queryArgs: { staged: false, priceCurrency: market.currency, priceCountry: market.country } }).execute(),
       getProductLabels(),
+      getApprovedProductReviews(),
     ]);
-    return normalizeProduct(response.body, market, labelConfigs);
+    return normalizeProduct(response.body, market, labelConfigs, approvedReviews);
   } catch (error) {
     console.error("Failed to load product by id from commercetools", error);
     return null;

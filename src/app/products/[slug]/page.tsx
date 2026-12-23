@@ -6,9 +6,12 @@ import {
   getProductBySlug,
   getRelatedProducts,
 } from "@/src/lib/commercetools/products";
+import { getApprovedProductReviews } from "@/src/lib/commercetools/product-reviews";
+import { resolveReviewsForProduct } from "@/src/lib/product-reviews";
 import { getLocalizedValue } from "@/src/utils/localized";
 import { ProductImagePanel } from "@/src/components/product/ProductImagePanel";
 import { ProductDetailsPanel } from "@/src/components/product/ProductDetailsPanel";
+import { ProductReviewsSection } from "@/src/components/product/ProductReviewsSection";
 import { RelatedProductsSlider } from "@/src/components/site/RelatedProductsSlider";
 
 export default async function ProductDetailPage({
@@ -27,7 +30,11 @@ export default async function ProductDetailPage({
     notFound();
   }
 
-  const relatedProducts = await getRelatedProducts(product);
+  const [relatedProducts, approvedReviews] = await Promise.all([
+    getRelatedProducts(product),
+    getApprovedProductReviews(),
+  ]);
+  const productReviews = resolveReviewsForProduct(approvedReviews, product);
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:px-8">
@@ -45,6 +52,7 @@ export default async function ProductDetailPage({
         />
         <ProductDetailsPanel product={product} />
       </div>
+      <ProductReviewsSection reviews={productReviews} summary={product.reviewSummary} />
       <RelatedProductsSlider products={relatedProducts} />
     </div>
   );

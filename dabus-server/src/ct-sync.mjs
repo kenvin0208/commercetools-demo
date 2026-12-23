@@ -388,7 +388,22 @@ export async function syncDaBusToCommercetools({
   const effectiveCtSince = tenant.schedule.lastProductCtSyncAt || null;
   const deltaUpdatedFrom = mode === "delta" ? effectiveCtSince : undefined;
 
-  const requestedCategoryCodes = normalizeCategoryCodes(categoryCodes);
+    const requestedCategoryCodes = normalizeCategoryCodes(categoryCodes);
+
+  let projectSettings = null;
+  try {
+    projectSettings = await ct.request("GET", "");
+  } catch {
+    // Ignore when mocked or without project read scope
+  }
+  const projectCurrencies = Array.isArray(projectSettings?.currencies) ? projectSettings.currencies : [];
+  const projectCountries = Array.isArray(projectSettings?.countries) ? projectSettings.countries : [];
+  const hasConfiguredMarket =
+    projectCurrencies.length === 0 ||
+    projectCountries.length === 0 ||
+    (projectCurrencies.includes(currencyCode) && projectCountries.includes(country));
+  const fallbackCheckoutCurrency = projectCurrencies.includes("USD") ? "USD" : projectCurrencies[0];
+  const fallbackCheckoutCountry = projectCountries.includes("US") ? "US" : projectCountries[0];
 
   const summary = {
     mode,
@@ -601,6 +616,33 @@ export async function syncDaBusToCommercetools({
   // 3. Sync Products
   let matchedSkus = null;
   if (entities.includes("products")) {
+    let resolvedTaxCategoryId = null;
+    try {
+      const taxCats = await ct.request("GET", "/tax-categories?limit=20");
+      const results = Array.isArray(taxCats?.results) ? taxCats.results : [];
+      const chosenTaxCat = results.find((tc) => tc?.key === "standard-tax") || results[0];
+      if (chosenTaxCat?.id) {
+        resolvedTaxCategoryId = chosenTaxCat.id;
+      } else if (Array.isArray(taxCats?.results)) {
+        const createdTaxCat = await ct.request("POST", "/tax-categories", {
+          key: "standard-tax",
+          name: "Standard Tax Category",
+          rates: [{ name: "Standard", amount: 0, includedInPrice: true, country: fallbackCheckoutCountry || country }],
+        });
+        resolvedTaxCategoryId = createdTaxCat?.id || null;
+      }
+    } catch {
+      // Proceed without taxCategory if tax-categories endpoints are unavailable
+    }
+
+    if (!hasConfiguredMarket && fallbackCheckoutCurrency && fallbackCheckoutCountry) {
+      onLog(
+        "warn",
+        "ct:products",
+        `Configured market ${currencyCode}/${country} is not enabled on project ${tenant.projectKey} (${projectCurrencies.join(",")}/${projectCountries.join(",")}); adding fallback ${fallbackCheckoutCurrency}/${fallbackCheckoutCountry} price for checkout.`,
+      );
+    }
+
     let dabusProducts = await loadFromDaBus({
       store,
       tenant,
@@ -630,6 +672,8 @@ export async function syncDaBusToCommercetools({
       try {
         const existing = await ct.request("GET", `/products/key=${encodeURIComponent(productKey)}`);
         const localizedName = { [locale]: prod.name || prod.sku, "en-US": prod.name || prod.sku };
+        const productSlug = slugify(`${prod.name || "product"}-${prod.sku}`, "prod");
+        const localizedSlug = { [locale]: productSlug, "en-US": productSlug };
         const descriptionText = prod.values?.description || prod.values?.short_description || "";
         const localizedDesc = descriptionText
           ? { [locale]: descriptionText, "en-US": descriptionText }
@@ -639,6 +683,15 @@ export async function syncDaBusToCommercetools({
           value: { currencyCode, centAmount },
           country,
         };
+        const prices = !hasConfiguredMarket && fallbackCheckoutCurrency && fallbackCheckoutCountry
+          ? [
+              priceDraft,
+              {
+                value: { currencyCode: fallbackCheckoutCurrency, centAmount },
+                country: fallbackCheckoutCountry,
+              },
+            ]
+          : [priceDraft];
         const images = extractImages(prod);
         const attributes = buildAttributeValueMap(prod.values, definedAttributeTypes, locale);
 
@@ -652,13 +705,14 @@ export async function syncDaBusToCommercetools({
           await ct.request("POST", "/products", {
             key: productKey,
             productType: { typeId: "product-type", id: productType.id },
+            ...(resolvedTaxCategoryId ? { taxCategory: { typeId: "tax-category", id: resolvedTaxCategoryId } } : {}),
             name: localizedName,
-            slug: { [locale]: slugify(`${prod.name || "product"}-${prod.sku}`, "prod") },
+            slug: localizedSlug,
             ...(localizedDesc ? { description: localizedDesc } : {}),
             ...(categoryRefs.length > 0 ? { categories: categoryRefs } : {}),
             masterVariant: {
               sku: prod.sku,
-              prices: [priceDraft],
+              prices,
               ...(images.length > 0 ? { images } : {}),
               ...(attributes.length > 0 ? { attributes } : {}),
             },
@@ -667,8 +721,12 @@ export async function syncDaBusToCommercetools({
         } else {
           const actions = [
             { action: "changeName", name: localizedName },
+            { action: "changeSlug", slug: localizedSlug },
             ...(localizedDesc ? [{ action: "setDescription", description: localizedDesc }] : []),
-            { action: "setPrices", variantId: 1, prices: [priceDraft] },
+            ...(resolvedTaxCategoryId && existing.taxCategory?.id !== resolvedTaxCategoryId
+              ? [{ action: "setTaxCategory", taxCategory: { typeId: "tax-category", id: resolvedTaxCategoryId } }]
+              : []),
+            { action: "setPrices", variantId: 1, prices },
             ...attributes.map((attr) => ({
               action: "setAttribute",
               variantId: 1,
