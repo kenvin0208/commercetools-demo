@@ -1,6 +1,8 @@
 import crypto from "node:crypto";
+import fs from "node:fs";
 import http from "node:http";
-import { pathToFileURL } from "node:url";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { getConfig } from "./config.mjs";
 import { DaBusStore } from "./store.mjs";
 import { ingestFromMagento } from "./ingest.mjs";
@@ -69,8 +71,23 @@ function timingSafeEqualString(a, b) {
   return crypto.timingSafeEqual(left, right);
 }
 
+const SRC_DIR = path.dirname(fileURLToPath(import.meta.url));
+
+function computeSourceCodeHash() {
+  const hash = crypto.createHash("sha256");
+  const files = fs.readdirSync(SRC_DIR).filter((name) => name.endsWith(".mjs")).sort();
+  for (const file of files) {
+    hash.update(file);
+    hash.update("\0");
+    hash.update(fs.readFileSync(path.join(SRC_DIR, file)));
+  }
+  return hash.digest("hex").slice(0, 12);
+}
+
 export function createDaBusServer(customConfig) {
   const config = customConfig || getConfig();
+  const startedAt = new Date().toISOString();
+  const loadedCodeHash = computeSourceCodeHash();
   const store = new DaBusStore(config.dataFile, config);
   const issuedTokens = new Map();
   const activeTenantJobs = new Map();
@@ -422,9 +439,15 @@ export function createDaBusServer(customConfig) {
 
       if (req.method === "GET" && pathname === "/") {
         const basePath = `/v1/${config.sandbox}/${config.systemCode}`;
+        const diskCodeHash = computeSourceCodeHash();
         sendJson(res, 200, {
           service: "dabus-local-server",
           status: "ok",
+          pid: process.pid,
+          startedAt,
+          codeHash: loadedCodeHash,
+          diskCodeHash,
+          upToDate: loadedCodeHash === diskCodeHash,
           instance: `${config.sandbox}/${config.systemCode}`,
           counts: store.getCounts(config.sandbox, config.systemCode),
           endpoints: {
@@ -445,8 +468,14 @@ export function createDaBusServer(customConfig) {
       }
 
       if (req.method === "GET" && pathname === "/health") {
+        const diskCodeHash = computeSourceCodeHash();
         sendJson(res, 200, {
           status: "ok",
+          pid: process.pid,
+          startedAt,
+          codeHash: loadedCodeHash,
+          diskCodeHash,
+          upToDate: loadedCodeHash === diskCodeHash,
           instance: `${config.sandbox}/${config.systemCode}`,
           counts: store.getCounts(config.sandbox, config.systemCode),
           syncConfig: store.getSyncConfig(),
@@ -815,6 +844,8 @@ export function createDaBusServer(customConfig) {
     handler,
     store,
     config,
+    startedAt,
+    codeHash: loadedCodeHash,
     runIngest,
     runTenantPipeline,
     close() {
@@ -835,7 +866,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const instance = createDaBusServer();
   instance.server.listen(instance.config.port, instance.config.host, () => {
     const base = `http://${instance.config.host}:${instance.config.port}/v1/${instance.config.sandbox}/${instance.config.systemCode}`;
-    console.log(`[dabus-server] Listening at http://${instance.config.host}:${instance.config.port}`);
+    console.log(`[dabus-server] Listening at http://${instance.config.host}:${instance.config.port} (pid=${process.pid}, codeHash=${instance.codeHash})`);
     console.log(`[dabus-server] DaBus API base: ${base}`);
     console.log(`[dabus-server] Magento target: ${instance.config.magento.baseUrl}`);
   });

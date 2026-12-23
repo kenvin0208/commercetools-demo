@@ -882,3 +882,33 @@ test("syncDaBusToCommercetools assigns taxCategory and fallback checkout price w
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
 });
+
+test("/health reports codeHash, startedAt, and upToDate status", async () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "dabus-health-"));
+  const dataFile = path.join(tempDir, "store.json");
+  const dabus = createDaBusServer({
+    port: 4000,
+    host: "127.0.0.1",
+    sandbox: "mitre10",
+    systemCode: "au",
+    dataFile,
+    authDisabled: true,
+    clientId: "c",
+    clientSecret: "s",
+    magento: { baseUrl: "https://au.mit.test", storeCode: "default", pageSize: 100 },
+    autoIngest: { enabled: false, intervalMinutes: 15 },
+  });
+
+  try {
+    const res = await invokeHandler(dabus.handler, { url: "/health" });
+    assert.equal(res.status, 200);
+    assert.equal(res.json.status, "ok");
+    assert.equal(res.json.codeHash, dabus.codeHash);
+    assert.equal(res.json.diskCodeHash, dabus.codeHash);
+    assert.equal(res.json.upToDate, true);
+    assert.ok(Date.parse(res.json.startedAt) > 0);
+  } finally {
+    await dabus.close();
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
