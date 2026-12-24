@@ -647,6 +647,11 @@ export async function syncDaBusToCommercetools({
     } catch {
       // Fall back to per-category lookup if bulk listing fails
     }
+    for (const [catKey, found] of existingCtCategoriesByKey.entries()) {
+      if (found?.id && catKey.startsWith("cat-")) {
+        categoryIdByCode.set(catKey.slice(4), found.id);
+      }
+    }
     for (const cat of dabusCategories) {
       const catKey = sanitizeKey(`cat-${cat.code}`, "cat");
       const found = existingCtCategoriesByKey.get(catKey);
@@ -821,11 +826,18 @@ export async function syncDaBusToCommercetools({
         const images = extractImages(prod);
         const attributes = buildAttributeValueMap(prod.values, definedAttributeTypes, locale);
 
+        const seenCatIds = new Set();
         const categoryRefs = String(prod.values?.category_ids || "")
           .split(",")
           .map((c) => c.trim())
           .filter((c) => categoryIdByCode.has(c))
-          .map((c) => ({ typeId: "category", id: categoryIdByCode.get(c) }));
+          .map((c) => categoryIdByCode.get(c))
+          .filter((id) => {
+            if (!id || seenCatIds.has(id)) return false;
+            seenCatIds.add(id);
+            return true;
+          })
+          .map((id) => ({ typeId: "category", id }));
 
         if (!existing) {
           await ct.request("POST", "/products", {
@@ -845,6 +857,22 @@ export async function syncDaBusToCommercetools({
             publish: Boolean(tenant.commercetools.publishAutomatically),
           });
         } else {
+          const existingCats =
+            existing.masterData?.staged?.categories ||
+            existing.masterData?.current?.categories ||
+            [];
+          const existingCatIds = new Set(existingCats.map((c) => c?.id).filter(Boolean));
+          const desiredCatIds = new Set(categoryRefs.map((ref) => ref.id));
+          const managedCatIds = new Set(categoryIdByCode.values());
+          const addCategoryActions = categoryRefs
+            .filter((ref) => !existingCatIds.has(ref.id))
+            .map((category) => ({ action: "addToCategory", category }));
+          const removeCategoryActions = categoryIdByCode.size > 0
+            ? [...existingCatIds]
+                .filter((id) => managedCatIds.has(id) && !desiredCatIds.has(id))
+                .map((id) => ({ action: "removeFromCategory", category: { typeId: "category", id } }))
+            : [];
+
           const actions = [
             { action: "changeName", name: localizedName },
             { action: "changeSlug", slug: localizedSlug },
@@ -852,6 +880,8 @@ export async function syncDaBusToCommercetools({
             ...(resolvedTaxCategoryId && existing.taxCategory?.id !== resolvedTaxCategoryId
               ? [{ action: "setTaxCategory", taxCategory: { typeId: "tax-category", id: resolvedTaxCategoryId } }]
               : []),
+            ...removeCategoryActions,
+            ...addCategoryActions,
             { action: "setPrices", variantId: 1, prices },
             ...attributes.map((attr) => ({
               action: "setAttribute",

@@ -988,3 +988,122 @@ test("buildProductPriceDrafts handles scheduled, open-ended, and expired Magento
     { value: { currencyCode: "USD", centAmount: 5000 }, country: "US" },
   ]);
 });
+
+test("syncDaBusToCommercetools assigns categories when syncing products-only and updates existing product categories", async () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "dabus-ct-prod-cats-"));
+  const dataFile = path.join(tempDir, "store.json");
+  const dabus = createDaBusServer({
+    port: 4000,
+    host: "127.0.0.1",
+    sandbox: "mitre10",
+    systemCode: "au",
+    dataFile,
+    authDisabled: true,
+    clientId: "c",
+    clientSecret: "s",
+    magento: { baseUrl: "https://au.mit.test", storeCode: "default", pageSize: 100 },
+    commercetools: {
+      projectKey: "namnx-011226",
+      apiUrl: "https://api.ct.test",
+      authUrl: "https://auth.ct.test",
+      clientId: "ct-id",
+      clientSecret: "ct-secret",
+      currencyCode: "AUD",
+      country: "AU",
+      locale: "en-AU",
+      productTypeKey: "mitre10-product",
+      publishAutomatically: true,
+    },
+    autoIngest: { enabled: false, intervalMinutes: 15 },
+  });
+
+  dabus.store.upsertMany("mitre10", "au", "products", [
+    {
+      sku: "NEW-SKU",
+      name: "New Categorized Product",
+      price: 20,
+      values: { category_ids: "1081,7912,1081" },
+      medias: [],
+    },
+    {
+      sku: "EXISTING-SKU",
+      name: "Existing Product Missing Category",
+      price: 30,
+      values: { category_ids: "1081" },
+      medias: [],
+    },
+  ]);
+
+  const originalFetch = globalThis.fetch;
+  const postRequests = [];
+  globalThis.fetch = async (url, init = {}) => {
+    const method = init.method || "GET";
+    const urlStr = String(url);
+    if (urlStr.endsWith("/oauth/token")) {
+      return Response.json({ access_token: "ct-token", expires_in: 3600 });
+    }
+    if (method === "GET" && urlStr.includes("/categories?limit=500")) {
+      return Response.json({
+        total: 3,
+        results: [
+          { id: "ct-cat-1081", key: "cat-1081" },
+          { id: "ct-cat-7912", key: "cat-7912" },
+          { id: "ct-cat-old", key: "cat-9999" },
+        ],
+      });
+    }
+    if (method === "GET" && urlStr.endsWith("/products/key=EXISTING-SKU")) {
+      return Response.json({
+        id: "existing-prod-id",
+        version: 3,
+        masterData: {
+          staged: {
+            categories: [
+              { typeId: "category", id: "ct-cat-old" },
+              { typeId: "category", id: "manual-merch-cat" },
+            ],
+          },
+        },
+      });
+    }
+    if (method === "GET") {
+      return Response.json({ message: "Not found" }, { status: 404 });
+    }
+    const body = init.body ? JSON.parse(String(init.body)) : null;
+    postRequests.push({ url: urlStr, body });
+    return Response.json({ id: "created-id", version: 1, attributes: [] }, { status: 201 });
+  };
+
+  try {
+    const tenant = dabus.store.getTenant("namnx-011226");
+    const result = await syncDaBusToCommercetools({
+      store: dabus.store,
+      tenant,
+      mode: "full",
+      entities: ["products"],
+    });
+
+    assert.equal(result.summary.productsSynced, 2);
+    assert.equal(result.summary.failedCount, 0);
+
+    const createReq = postRequests.find((r) => r.url.endsWith("/products"));
+    assert.deepEqual(createReq.body.categories, [
+      { typeId: "category", id: "ct-cat-1081" },
+      { typeId: "category", id: "ct-cat-7912" },
+    ]);
+
+    const updateReq = postRequests.find((r) => r.url.endsWith("/products/key=EXISTING-SKU"));
+    assert.deepEqual(
+      updateReq.body.actions.filter((a) => a.action === "addToCategory"),
+      [{ action: "addToCategory", category: { typeId: "category", id: "ct-cat-1081" } }],
+    );
+    assert.deepEqual(
+      updateReq.body.actions.filter((a) => a.action === "removeFromCategory"),
+      [{ action: "removeFromCategory", category: { typeId: "category", id: "ct-cat-old" } }],
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+    await dabus.close();
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
