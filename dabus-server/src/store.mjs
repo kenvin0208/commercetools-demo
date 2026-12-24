@@ -256,6 +256,7 @@ export class DaBusStore {
         locale: cfg.commercetools?.locale || "en-AU",
         productTypeKey: cfg.commercetools?.productTypeKey || "mitre10-product",
         publishAutomatically: cfg.commercetools?.publishAutomatically ?? true,
+        attributeWhitelist: Array.isArray(cfg.commercetools?.attributeWhitelist) ? cfg.commercetools.attributeWhitelist : [],
       },
       schedule: {
         enabled: false,
@@ -346,6 +347,7 @@ export class DaBusStore {
         locale: tenant.commercetools.locale,
         productTypeKey: tenant.commercetools.productTypeKey,
         publishAutomatically: tenant.commercetools.publishAutomatically,
+        attributeWhitelist: Array.isArray(tenant.commercetools.attributeWhitelist) ? tenant.commercetools.attributeWhitelist : [],
       },
       schedule: tenant.schedule,
     };
@@ -393,6 +395,13 @@ export class DaBusStore {
         locale: patch.commercetools?.locale !== undefined ? String(patch.commercetools.locale).trim() : current.commercetools.locale,
         productTypeKey: patch.commercetools?.productTypeKey !== undefined ? String(patch.commercetools.productTypeKey).trim() : current.commercetools.productTypeKey,
         publishAutomatically: typeof patch.commercetools?.publishAutomatically === "boolean" ? patch.commercetools.publishAutomatically : current.commercetools.publishAutomatically,
+        attributeWhitelist: patch.commercetools?.attributeWhitelist !== undefined
+          ? (Array.isArray(patch.commercetools.attributeWhitelist)
+              ? patch.commercetools.attributeWhitelist
+              : String(patch.commercetools.attributeWhitelist).split(","))
+              .map((c) => String(c).trim())
+              .filter(Boolean)
+          : current.commercetools.attributeWhitelist || [],
       },
       schedule: {
         ...current.schedule,

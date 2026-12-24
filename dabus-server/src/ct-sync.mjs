@@ -189,6 +189,135 @@ function buildAttributeValueMap(values = {}, attrTypesOrNames = new Set(), local
   return attrs;
 }
 
+export const DEFAULT_PRIORITY_ATTRIBUTE_CODES = [
+  "brand",
+  "manufacturer",
+  "size",
+  "colour",
+  "color",
+  "model_number",
+  "gtin",
+  "features",
+  "feature_bullets",
+  "weight",
+  "width",
+  "height",
+  "depth",
+  "special_price",
+  "special_from_date",
+  "special_to_date",
+  "url_key",
+  "meta_title",
+  "meta_description",
+  "tax_class_id",
+  "country_of_manufacture",
+  "cordless",
+  "voltage",
+  "battery_type",
+  "fuel_type",
+  "assembly_required",
+  "manufacturer_warranty",
+  "warranty",
+];
+
+export function prioritizeAttributes(dabusAttributes = [], customWhitelist = []) {
+  const customOrder = new Map(
+    (Array.isArray(customWhitelist) ? customWhitelist : [])
+      .map((code) => String(code).trim())
+      .filter(Boolean)
+      .map((code, idx) => [code, idx]),
+  );
+  const defaultOrder = new Map(DEFAULT_PRIORITY_ATTRIBUTE_CODES.map((code, idx) => [code, idx]));
+
+  return [...dabusAttributes]
+    .map((attr, originalIndex) => ({ attr, originalIndex }))
+    .sort((a, b) => {
+      const codeA = String(a.attr?.code || "");
+      const codeB = String(b.attr?.code || "");
+      const aCustom = customOrder.has(codeA);
+      const bCustom = customOrder.has(codeB);
+      if (aCustom !== bCustom) return aCustom ? -1 : 1;
+      if (aCustom && bCustom) return customOrder.get(codeA) - customOrder.get(codeB);
+
+      const aDefault = defaultOrder.has(codeA);
+      const bDefault = defaultOrder.has(codeB);
+      if (aDefault !== bDefault) return aDefault ? -1 : 1;
+      if (aDefault && bDefault) return defaultOrder.get(codeA) - defaultOrder.get(codeB);
+
+      return a.originalIndex - b.originalIndex;
+    })
+    .map((entry) => entry.attr);
+}
+
+function buildPricePair(centAmount, {
+  currencyCode,
+  country,
+  hasConfiguredMarket,
+  fallbackCheckoutCurrency,
+  fallbackCheckoutCountry,
+  validFrom,
+  validUntil,
+}) {
+  const validity = {
+    ...(validFrom ? { validFrom } : {}),
+    ...(validUntil ? { validUntil } : {}),
+  };
+  const primary = {
+    value: { currencyCode, centAmount },
+    country,
+    ...validity,
+  };
+  if (!hasConfiguredMarket && fallbackCheckoutCurrency && fallbackCheckoutCountry) {
+    return [
+      primary,
+      {
+        value: { currencyCode: fallbackCheckoutCurrency, centAmount },
+        country: fallbackCheckoutCountry,
+        ...validity,
+      },
+    ];
+  }
+  return [primary];
+}
+
+export function buildProductPriceDrafts(prod, marketOpts) {
+  const regularPriceNum = Number(prod.price) || 0;
+  const regularCent = Math.max(0, Math.round(regularPriceNum * 100));
+  const specialPriceNum = prod.special_price !== undefined && prod.special_price !== null
+    ? Number(prod.special_price)
+    : NaN;
+  const hasDiscount = Number.isFinite(specialPriceNum) && specialPriceNum >= 0 && specialPriceNum < regularPriceNum;
+
+  if (!hasDiscount) {
+    return buildPricePair(regularCent, marketOpts);
+  }
+
+  const nowMs = Number.isFinite(marketOpts.nowMs) ? marketOpts.nowMs : Date.now();
+  const specialFromMs = prod.special_from ? Date.parse(prod.special_from) : NaN;
+  const specialToMs = prod.special_to ? Date.parse(prod.special_to) : NaN;
+  if (Number.isFinite(specialToMs) && specialToMs <= nowMs) {
+    return buildPricePair(regularCent, marketOpts);
+  }
+
+  const hasFrom = Number.isFinite(specialFromMs);
+  const hasTo = Number.isFinite(specialToMs);
+  const validWindow = (hasFrom || hasTo) && (!hasFrom || !hasTo || specialToMs > specialFromMs);
+  const specialCent = Math.max(0, Math.round(specialPriceNum * 100));
+
+  if (validWindow) {
+    return [
+      ...buildPricePair(regularCent, marketOpts),
+      ...buildPricePair(specialCent, {
+        ...marketOpts,
+        validFrom: hasFrom ? new Date(specialFromMs).toISOString() : undefined,
+        validUntil: hasTo ? new Date(specialToMs).toISOString() : undefined,
+      }),
+    ];
+  }
+
+  return buildPricePair(specialCent, marketOpts);
+}
+
 function reconcileProductTypeAttributes(desiredDefs, otherProductTypes = [], onLog = () => {}) {
   const projectAttrByName = new Map();
   for (const pt of otherProductTypes) {
@@ -433,7 +562,11 @@ export async function syncDaBusToCommercetools({
     { code: "short_description", label: "Short Description", type: "text" },
     { code: "category_ids", label: "Category IDs", type: "text" },
   ];
-  const rawDesiredDefs = [...baseAttrDefs, ...dabusAttributes]
+  const prioritizedAttributes = prioritizeAttributes(
+    dabusAttributes,
+    tenant.commercetools?.attributeWhitelist || [],
+  );
+  const rawDesiredDefs = [...baseAttrDefs, ...prioritizedAttributes]
     .map(mapAttributeDefinition)
     .filter((def, idx, arr) => arr.findIndex((item) => item.name === def.name) === idx)
     .slice(0, 100);
@@ -678,20 +811,13 @@ export async function syncDaBusToCommercetools({
         const localizedDesc = descriptionText
           ? { [locale]: descriptionText, "en-US": descriptionText }
           : undefined;
-        const centAmount = Math.max(0, Math.round((Number(prod.price) || 0) * 100));
-        const priceDraft = {
-          value: { currencyCode, centAmount },
+        const prices = buildProductPriceDrafts(prod, {
+          currencyCode,
           country,
-        };
-        const prices = !hasConfiguredMarket && fallbackCheckoutCurrency && fallbackCheckoutCountry
-          ? [
-              priceDraft,
-              {
-                value: { currencyCode: fallbackCheckoutCurrency, centAmount },
-                country: fallbackCheckoutCountry,
-              },
-            ]
-          : [priceDraft];
+          hasConfiguredMarket,
+          fallbackCheckoutCurrency,
+          fallbackCheckoutCountry,
+        });
         const images = extractImages(prod);
         const attributes = buildAttributeValueMap(prod.values, definedAttributeTypes, locale);
 

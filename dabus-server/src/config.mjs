@@ -77,6 +77,10 @@ export function getConfig() {
       locale: process.env.CT_SYNC_LOCALE || "en-AU",
       productTypeKey: process.env.CT_SYNC_PRODUCT_TYPE_KEY || "mitre10-product",
       publishAutomatically: parseBool(process.env.CT_SYNC_AUTO_PUBLISH, true),
+      attributeWhitelist: String(process.env.CT_SYNC_ATTRIBUTE_WHITELIST || "")
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean),
     },
     autoIngest: {
       enabled: parseBool(process.env.AUTO_INGEST_ENABLED, false),

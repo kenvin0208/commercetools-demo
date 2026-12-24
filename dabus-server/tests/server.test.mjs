@@ -7,7 +7,11 @@ import { Readable } from "node:stream";
 import { createDaBusServer } from "../src/server.mjs";
 import { ingestFromMagento } from "../src/ingest.mjs";
 import { MagentoClient } from "../src/magento-client.mjs";
-import { syncDaBusToCommercetools } from "../src/ct-sync.mjs";
+import {
+  buildProductPriceDrafts,
+  prioritizeAttributes,
+  syncDaBusToCommercetools,
+} from "../src/ct-sync.mjs";
 import {
   flattenMagentoCategories,
   mapMagentoAttribute,
@@ -911,4 +915,76 @@ test("/health reports codeHash, startedAt, and upToDate status", async () => {
     await dabus.close();
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
+});
+
+test("prioritizeAttributes puts custom whitelist and default priority attributes ahead of generic ones", () => {
+  const generic = Array.from({ length: 120 }, (_, idx) => ({ code: `extra_${idx}`, type: "text", label: `Extra ${idx}` }));
+  const input = [
+    ...generic,
+    { code: "brand", type: "text", label: "Brand" },
+    { code: "custom_badge", type: "text", label: "Custom Badge" },
+    { code: "weight", type: "text", label: "Weight" },
+  ];
+
+  const ordered = prioritizeAttributes(input, ["custom_badge"]);
+  assert.equal(ordered[0].code, "custom_badge");
+  assert.equal(ordered[1].code, "brand");
+  assert.equal(ordered[2].code, "weight");
+  assert.equal(ordered[3].code, "extra_0");
+  assert.equal(ordered.length, input.length);
+});
+
+test("buildProductPriceDrafts handles scheduled, open-ended, and expired Magento special_price", () => {
+  const baseMarket = {
+    currencyCode: "AUD",
+    country: "AU",
+    hasConfiguredMarket: false,
+    fallbackCheckoutCurrency: "USD",
+    fallbackCheckoutCountry: "US",
+    nowMs: Date.parse("2026-12-24T00:00:00Z"),
+  };
+
+  // Scheduled active window -> keeps regular price + time-scoped promo price
+  const scheduled = buildProductPriceDrafts(
+    {
+      price: 50,
+      special_price: 39.95,
+      special_from: "2026-12-20T00:00:00.000Z",
+      special_to: "2026-12-30T23:59:59.000Z",
+    },
+    baseMarket,
+  );
+  assert.deepEqual(scheduled, [
+    { value: { currencyCode: "AUD", centAmount: 5000 }, country: "AU" },
+    { value: { currencyCode: "USD", centAmount: 5000 }, country: "US" },
+    {
+      value: { currencyCode: "AUD", centAmount: 3995 },
+      country: "AU",
+      validFrom: "2026-12-20T00:00:00.000Z",
+      validUntil: "2026-12-30T23:59:59.000Z",
+    },
+    {
+      value: { currencyCode: "USD", centAmount: 3995 },
+      country: "US",
+      validFrom: "2026-12-20T00:00:00.000Z",
+      validUntil: "2026-12-30T23:59:59.000Z",
+    },
+  ]);
+
+  // Open-ended active special price -> uses special price directly to avoid DuplicatePriceScope
+  const openEnded = buildProductPriceDrafts({ price: 50, special_price: 35 }, baseMarket);
+  assert.deepEqual(openEnded, [
+    { value: { currencyCode: "AUD", centAmount: 3500 }, country: "AU" },
+    { value: { currencyCode: "USD", centAmount: 3500 }, country: "US" },
+  ]);
+
+  // Expired promo -> falls back to regular price
+  const expired = buildProductPriceDrafts(
+    { price: 50, special_price: 25, special_to: "2026-12-23T00:00:00.000Z" },
+    baseMarket,
+  );
+  assert.deepEqual(expired, [
+    { value: { currencyCode: "AUD", centAmount: 5000 }, country: "AU" },
+    { value: { currencyCode: "USD", centAmount: 5000 }, country: "US" },
+  ]);
 });
